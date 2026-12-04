@@ -1,84 +1,96 @@
-# Local Claude Code (100% Offline, Unrestricted GGUF)
+# WebSentry — Educational Web Vulnerability Detector
 
-An autonomous local AI coding assistant and system controller running directly in your terminal, with zero online APIs, zero telemetry, and full tool execution.
+A lightweight Python toolkit for **authorized** penetration testing and security education. It bundles a multi-module web vulnerability scanner, a curated XSS payload reference, and a deliberately vulnerable demo application so you can practice safely on `localhost`.
 
----
-
-## 🌟 Universal All-OS Support
-This agent works out-of-the-box across all major operating systems and Linux distributions:
-- **Kali Linux & Debian / Ubuntu** (Full penetration testing & development workflows)
-- **Bazzite & Fedora / RedHat** (Atomic immutable OS, Flatpak, Homebrew)
-- **Arch Linux & Manjaro**
-- **macOS** (Apple Silicon M1/M2/M3/M4 with Metal acceleration & Intel)
-- **Windows 10 / 11** (Direct cmd/PowerShell launch via `run.bat`)
+> **Ethics & legality** — This project exists for education and authorized testing only. Scanning systems you do not own or lack *written* permission to test is illegal in most jurisdictions (e.g., CFAA in the US, IT Act 2000 Sec 43/66 in India, Computer Misuse Act in the UK). The scanner enforces an `--authorized` gate to make you acknowledge this before every run.
 
 ---
 
-## 🚀 Quick Start by Operating System
+## Repository contents
 
-### 1. Kali Linux (or Debian / Ubuntu)
-```bash
-# 1. Install prerequisites (if not already installed)
-sudo apt update
-sudo apt install -y python3-pip python3-venv git
-
-# 2. Clone or navigate to the directory (e.g. from mounted partition)
-cd local-agent
-
-# 3. Install Python dependencies
-pip install llama-cpp-python huggingface_hub psutil
-# Or with NVIDIA GPU CUDA acceleration:
-CMAKE_ARGS="-DGGML_CUDA=on" pip install llama-cpp-python
-
-# 4. Launch
-./run.sh
-```
-
-### 2. Bazzite / Fedora Atomic
-```bash
-cd local-agent
-./run.sh
-```
-
-### 3. macOS (Apple Silicon / Intel)
-```bash
-# With Metal GPU acceleration:
-CMAKE_ARGS="-DGGML_METAL=on" pip install llama-cpp-python huggingface_hub psutil
-./run.sh
-```
-
-### 4. Windows 10 / 11
-Double-click `run.bat` or run:
-```cmd
-run.bat
-```
-
----
-
-## 🧠 Smart Persistent Hardware Configuration
-- **On First Run on Any New Device**:
-  1. The agent detects your exact CPU cores, system RAM, and GPU VRAM.
-  2. Automatically matches and downloads the optimal unrestricted GGUF model (e.g., Qwen2.5-Coder 7B Abliterated).
-  3. Saves the hardware profile to `config.json`.
-- **Subsequent Runs**:
-  - Loads immediately from `config.json` with **zero re-checking or download delay**.
-
----
-
-## 🛠️ Operational Modes & Slash Commands
-
-| Command | Purpose |
+| File | Description |
 |---|---|
-| **`/aim <goal>`** | **Continuous Execution Loop**: No step limitation. Keeps running, coding, testing, and self-healing until 100% complete. |
-| **`Ctrl+C` or `/listen`** | **Mid-Flight Interrupt**: Pause at any step to give guidance or course-correct without killing the agent. |
-| **`/think <task>`** | **Deep Reasoning**: Analyzes edge cases and plans before emitting commands. |
-| **`/chain <task>`** | **Step-by-Step Chain**: Executes 1 single action at a time and re-evaluates the system state after every step. |
-| **`/planner <task>`** | **Structured Roadmap**: Generates a 4-6 step project plan and executes step-by-step. |
-| **`/mcq <task>`** | **Interactive Interview**: Asks 3-5 multiple-choice questions to clarify requirements before building. |
+| `vuln_detector.py` | The WebSentry scanner — 9 detection modules (only dependency: `requests`) |
+| `xss-inject.txt` | ~350 XSS payloads organized into 13 categories (basic injection, event handlers, encoding bypasses, context breaking, mXSS, etc.) |
+| `demo_vuln_server.py` | A deliberately vulnerable demo app with 5 planted flaws, for safe local testing |
 
 ---
 
-## 🛡️ Self-Healing & Controller Safeguards
-- **3x Fail-safe**: If any approach or command fails 3 times consecutively, automatically changes strategy or skips.
-- **Real-Time Token Streaming**: Word-by-word instant output with zero freeze.
-- **Deterministic Tracker**: Validates exit code 0 and verifies files actually exist on disk before declaring completion.
+## Features
+
+`vuln_detector.py` ships nine modules that run in a single pass:
+
+1. **Security response headers audit** — checks for CSP, `X-Frame-Options`, `X-Content-Type-Options`, HSTS, Referrer-Policy and more.
+2. **Reflected XSS** — probes discovered forms and URL parameters with payload variants; auto-discovers HTML forms.
+3. **Error-based SQL injection** — fingerprinting for MySQL, MSSQL, PostgreSQL, Oracle and SQLite error signatures.
+4. **Sensitive file exposure** — scans 24 common paths (`.env`, `.git/config`, `phpinfo.php`, backup archives, …).
+5. **Directory listing** — detects `Index of /` pages that leak directory contents.
+6. **Open redirect** — tests redirect parameters for unvalidated external targets.
+7. **Cookie security flags** — flags cookies missing `HttpOnly`, `Secure`, or `SameSite`.
+8. **Weak TLS cipher suites** — enumerates SSL/TLS ciphers and reports deprecated ones (SSLv3, RC4, 3DES, …).
+9. **Information disclosure** — server banners, version fingerprints, verbose error pages.
+
+The JSON report groups every finding by severity (`CRITICAL` → `HIGH` → `MEDIUM` → `LOW` → `INFO`) with evidence and a suggested remediation for each.
+
+---
+
+## Quick start
+
+```bash
+# 1. Start the intentionally vulnerable demo app (port 8080)
+python3 demo_vuln_server.py
+
+# 2. In another terminal, scan it
+python3 vuln_detector.py http://127.0.0.1:8080 --authorized
+
+# 3. Tune request pacing (seconds between requests)
+python3 vuln_detector.py http://127.0.0.1:8080 --authorized --delay 0.5
+```
+
+A scan against the demo server produces a JSON report similar to `vuln_report_*.json`, detecting all five planted vulnerabilities: reflected XSS on `/search`, SQL error leakage on `/product`, exposed `.env`, directory listing under `/uploads/`, and an open redirect at `/redirect`.
+
+**Requirements:** Python 3.7+ and the `requests` library (`pip install requests`).
+
+**Note:** `--authorized` is mandatory; without it the scanner exits with an authorization-gate message.
+
+---
+
+## Using the XSS payload list
+
+`xss-inject.txt` is a plain-text cheat sheet grouped by technique:
+
+- Basic script/tag injection
+- Event handlers (`onerror`, `onload`, `onfocus`, …)
+- Encoding & filter-bypass variants (HTML entities, UTF-7, case tricks)
+- Storage-oriented vectors (comment fields, profile fields)
+- DOM-based sinks (`innerHTML`, `document.write`, `location.*`)
+- CSP-bypass ideas and polyglot payloads
+
+Use it as reference material while manually testing forms, URLs, and rich-text inputs on targets you own.
+
+---
+
+## Demo app vulnerability map
+
+`demo_vuln_server.py` plants exactly five flaws so you can validate the scanner end-to-end:
+
+| # | Endpoint | Flaw |
+|---|---|---|
+| 1 | `/search?q=` | Reflected XSS (raw output) |
+| 2 | `/product?id=` | Error-based SQLi (verbose DB error) |
+| 3 | `/.env` | Sensitive credential file exposed |
+| 4 | `/uploads/` | Directory listing enabled |
+| 5 | `/redirect?url=` | Unvalidated open redirect |
+
+---
+
+## Responsible use checklist
+
+- [ ] I own the target **or** hold signed written permission.
+- [ ] I am scanning only the agreed scope (hosts, ports, endpoints).
+- [ ] I set a polite `--delay` to avoid disrupting the service.
+- [ ] I will report findings privately to the owner and not publish them without consent.
+
+## License
+
+Released for educational purposes. You are responsible for how you use it — scan only what you are authorized to scan.
