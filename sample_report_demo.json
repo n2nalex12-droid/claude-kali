@@ -1,9 +1,9 @@
 {
-  "tool": "WebSentry v2.0",
-  "target": "http://127.0.0.1:8080",
-  "scanned_at": "2026-12-04T22:25:57.198064",
-  "requests_made": 755,
-  "modules_total": 61,
+  "tool": "WebSentry v2.2",
+  "target": "http://127.0.0.1:9101",
+  "scanned_at": "2026-12-05T10:17:15.875648",
+  "requests_made": 3677,
+  "modules_total": 64,
   "modules_run": [
     "weak_credentials",
     "security_headers",
@@ -65,11 +65,29 @@
     "subdomain_takeover",
     "s3_buckets",
     "robots_secrets",
-    "tls_ssl"
+    "tls_ssl",
+    "template_sweep",
+    "template_body",
+    "guided_deepdive"
   ],
   "module_errors": [],
-  "findings_count": 51,
+  "skipped_modules": {},
+  "catch_all_spa": false,
+  "templates": {
+    "path_templates": 1730,
+    "body_templates": 106,
+    "payload_templates": 596
+  },
+  "findings_count": 53,
   "findings": [
+    {
+      "severity": "critical",
+      "title": "Stripe live secret key exposed (/api/users)",
+      "detail": "sk_live/rk_live key - payments takeover",
+      "evidence": "sk_live_21232f297a57a5a74389",
+      "module": "template_body",
+      "owasp": "A02"
+    },
     {
       "severity": "critical",
       "title": "Weak/default credentials accepted at /login",
@@ -90,8 +108,40 @@
       "severity": "high",
       "title": "Missing header: Content-Security-Policy",
       "detail": "CSP missing - XSS/supply risk higher",
-      "evidence": "GET http://127.0.0.1:8080",
+      "evidence": "GET http://127.0.0.1:9101",
       "module": "security_headers",
+      "owasp": "A05"
+    },
+    {
+      "severity": "high",
+      "title": "Exposed: /.env",
+      "detail": "Environment file exposed - secrets/keys",
+      "evidence": "HTTP 200, 284 bytes",
+      "module": "sensitive_files",
+      "owasp": "A05"
+    },
+    {
+      "severity": "high",
+      "title": "Exposed: /.git/config",
+      "detail": "Git repository exposed - source leak",
+      "evidence": "HTTP 200, 239 bytes",
+      "module": "sensitive_files",
+      "owasp": "A05"
+    },
+    {
+      "severity": "high",
+      "title": "Exposed: /.git/HEAD",
+      "detail": "Git repository exposed",
+      "evidence": "HTTP 200, 23 bytes",
+      "module": "sensitive_files",
+      "owasp": "A05"
+    },
+    {
+      "severity": "high",
+      "title": "Exposed: /backup.sql",
+      "detail": "Database backup exposed",
+      "evidence": "HTTP 200, 440 bytes",
+      "module": "sensitive_files",
       "owasp": "A05"
     },
     {
@@ -146,7 +196,7 @@
       "severity": "high",
       "title": "SSRF via 'url' - Internal loopback service reachable",
       "detail": "Server fetched internal/metadata URL at /fetch",
-      "evidence": "payload=http://127.0.0.1:8080/",
+      "evidence": "payload=http://127.0.0.1:9101/",
       "module": "ssrf",
       "owasp": "A10"
     },
@@ -162,7 +212,7 @@
       "severity": "high",
       "title": "CRLF / header injection via parameter",
       "detail": "Injected CRLF produced a new response header at /jump",
-      "evidence": "http://127.0.0.1:8080/jump?next=https%3A%2F%2Fwebsentry-evil.test%0D%0AX-Injected%3A+websentry",
+      "evidence": "http://127.0.0.1:9101/jump?next=https%3A%2F%2Fwebsentry-evil.test%0D%0AX-Injected%3A+websentry",
       "module": "crlf_injection",
       "owasp": "A05"
     },
@@ -192,38 +242,6 @@
     },
     {
       "severity": "high",
-      "title": "Exposed: /.env",
-      "detail": "Environment file exposed - secrets/keys",
-      "evidence": "HTTP 200, 284 bytes",
-      "module": "sensitive_files",
-      "owasp": "A05"
-    },
-    {
-      "severity": "high",
-      "title": "Exposed: /.git/config",
-      "detail": "Git repository exposed - source leak",
-      "evidence": "HTTP 200, 239 bytes",
-      "module": "sensitive_files",
-      "owasp": "A05"
-    },
-    {
-      "severity": "high",
-      "title": "Exposed: /.git/HEAD",
-      "detail": "Git repository exposed",
-      "evidence": "HTTP 200, 23 bytes",
-      "module": "sensitive_files",
-      "owasp": "A05"
-    },
-    {
-      "severity": "high",
-      "title": "Exposed: /backup.sql",
-      "detail": "Database backup exposed",
-      "evidence": "HTTP 200, 440 bytes",
-      "module": "sensitive_files",
-      "owasp": "A05"
-    },
-    {
-      "severity": "high",
       "title": "GraphQL introspection enabled at /graphql",
       "detail": "Full schema readable - map queries/mutations for attack",
       "evidence": "{\n  \"data\": {\n    \"__schema\": {\n      \"types\": [\n        {\n          \"name\": \"User\",\n          \"fields\": [\n            {\n              \"name\": \"id\"\n  ",
@@ -242,7 +260,7 @@
       "severity": "medium",
       "title": "Missing header: X-Frame-Options",
       "detail": "Framing possible - clickjacking risk",
-      "evidence": "GET http://127.0.0.1:8080",
+      "evidence": "GET http://127.0.0.1:9101",
       "module": "security_headers",
       "owasp": "A05"
     },
@@ -250,8 +268,32 @@
       "severity": "medium",
       "title": "Missing header: Strict-Transport-Security",
       "detail": "HSTS missing - downgrade/MITM risk",
-      "evidence": "GET http://127.0.0.1:8080",
+      "evidence": "GET http://127.0.0.1:9101",
       "module": "security_headers",
+      "owasp": "A05"
+    },
+    {
+      "severity": "medium",
+      "title": "Admin panel exposed: /admin-internal",
+      "detail": "Login brute-force surface / sensitive functionality",
+      "evidence": "HTTP 200, 188 bytes",
+      "module": "exposed_admin",
+      "owasp": "A05"
+    },
+    {
+      "severity": "medium",
+      "title": "Directory listing enabled: /files/",
+      "detail": "Attacker can browse and download all files",
+      "evidence": "files/",
+      "module": "directory_listing",
+      "owasp": "A05"
+    },
+    {
+      "severity": "medium",
+      "title": "API surface exposed: /api/users",
+      "detail": "API documentation/endpoints enumerable",
+      "evidence": "HTTP 200, template match [PT-1448]",
+      "module": "template_sweep",
       "owasp": "A05"
     },
     {
@@ -320,27 +362,11 @@
     },
     {
       "severity": "medium",
-      "title": "Sequential IDs accessible without auth (IDOR) /search?q=laptop",
+      "title": "Sequential IDs accessible without auth (IDOR) /products?q=laptop",
       "detail": "4 sequential object IDs returned user data with no authentication - verify ownership checks",
-      "evidence": "GET http://127.0.0.1:8080/search?q=laptop&q=1 .. 4",
+      "evidence": "GET http://127.0.0.1:9101/products?q=laptop&q=1 .. 4",
       "module": "idor",
       "owasp": "A01"
-    },
-    {
-      "severity": "medium",
-      "title": "Admin panel exposed: /admin-internal",
-      "detail": "Login brute-force surface / sensitive functionality",
-      "evidence": "HTTP 200, 188 bytes",
-      "module": "exposed_admin",
-      "owasp": "A05"
-    },
-    {
-      "severity": "medium",
-      "title": "Directory listing enabled: /files/",
-      "detail": "Attacker can browse and download all files",
-      "evidence": "files/",
-      "module": "directory_listing",
-      "owasp": "A05"
     },
     {
       "severity": "medium",
@@ -370,7 +396,7 @@
       "severity": "low",
       "title": "Missing header: X-Content-Type-Options",
       "detail": "MIME-sniffing possible",
-      "evidence": "GET http://127.0.0.1:8080",
+      "evidence": "GET http://127.0.0.1:9101",
       "module": "security_headers",
       "owasp": "A05"
     },
@@ -378,7 +404,7 @@
       "severity": "low",
       "title": "Missing header: Referrer-Policy",
       "detail": "Referrer leakage possible",
-      "evidence": "GET http://127.0.0.1:8080",
+      "evidence": "GET http://127.0.0.1:9101",
       "module": "security_headers",
       "owasp": "A05"
     },
@@ -386,7 +412,7 @@
       "severity": "low",
       "title": "Missing header: Permissions-Policy",
       "detail": "Browser feature policy not set",
-      "evidence": "GET http://127.0.0.1:8080",
+      "evidence": "GET http://127.0.0.1:9101",
       "module": "security_headers",
       "owasp": "A05"
     },
@@ -394,7 +420,7 @@
       "severity": "low",
       "title": "Missing header: Cross-Origin-Opener-Policy",
       "detail": "COOP missing (XS-Leaks)",
-      "evidence": "GET http://127.0.0.1:8080",
+      "evidence": "GET http://127.0.0.1:9101",
       "module": "security_headers",
       "owasp": "A05"
     },
@@ -402,7 +428,7 @@
       "severity": "low",
       "title": "Missing header: Cross-Origin-Resource-Policy",
       "detail": "CORP missing (resource XS-Leaks)",
-      "evidence": "GET http://127.0.0.1:8080",
+      "evidence": "GET http://127.0.0.1:9101",
       "module": "security_headers",
       "owasp": "A05"
     },
@@ -440,14 +466,6 @@
     },
     {
       "severity": "info",
-      "title": "File upload endpoint found at /upload",
-      "detail": "Test for unrestricted upload, extension bypass, path traversal, XXE in docx/svg, EICAR etc.",
-      "evidence": "action=/upload",
-      "module": "file_upload",
-      "owasp": "A05"
-    },
-    {
-      "severity": "info",
       "title": "robots.txt lists hidden paths",
       "detail": "Disallow entries reveal internal structure - review manually",
       "evidence": "/admin | /admin-internal | /debug | /backup.sql | /.env | /files/ | /api/users",
@@ -476,6 +494,14 @@
       "detail": "Hidden path listed in robots.txt is reachable",
       "evidence": "HTTP 200, 696 bytes",
       "module": "robots_secrets",
+      "owasp": "A05"
+    },
+    {
+      "severity": "info",
+      "title": "File upload endpoint found at /upload",
+      "detail": "Test for unrestricted upload, extension bypass, path traversal, XXE in docx/svg, EICAR etc.",
+      "evidence": "action=/upload",
+      "module": "file_upload",
       "owasp": "A05"
     }
   ]
