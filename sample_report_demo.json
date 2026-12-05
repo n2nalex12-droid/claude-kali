@@ -1,0 +1,482 @@
+{
+  "tool": "WebSentry v2.0",
+  "target": "http://127.0.0.1:8080",
+  "scanned_at": "2026-12-04T22:25:57.198064",
+  "requests_made": 755,
+  "modules_total": 61,
+  "modules_run": [
+    "weak_credentials",
+    "security_headers",
+    "cookie_flags",
+    "server_disclosure",
+    "tech_stack",
+    "waf_fingerprint",
+    "reflected_xss",
+    "dom_xss",
+    "html_injection",
+    "sqli_error",
+    "sqli_boolean",
+    "sqli_time",
+    "nosql_injection",
+    "ldap_injection",
+    "xpath_injection",
+    "command_injection",
+    "ssti",
+    "xxe",
+    "path_traversal",
+    "lfi_wrappers",
+    "rfi",
+    "ssrf",
+    "open_redirect",
+    "crlf_injection",
+    "host_header_injection",
+    "cache_poisoning",
+    "request_smuggling",
+    "cors",
+    "clickjacking",
+    "csp_weakness",
+    "csrf",
+    "jwt_flaws",
+    "oauth_misconfig",
+    "idor",
+    "auth_bypass",
+    "rate_limit",
+    "email_enumeration",
+    "session_security",
+    "sensitive_files",
+    "exposed_admin",
+    "directory_listing",
+    "graphql_introspection",
+    "api_docs",
+    "file_upload",
+    "xmlrpc",
+    "cms_fingerprint",
+    "deserialization",
+    "prototype_pollution",
+    "postmessage",
+    "secrets_in_js",
+    "source_maps",
+    "mixed_content",
+    "email_disclosure",
+    "internal_ip",
+    "http_methods",
+    "verbose_errors",
+    "websocket",
+    "subdomain_takeover",
+    "s3_buckets",
+    "robots_secrets",
+    "tls_ssl"
+  ],
+  "module_errors": [],
+  "findings_count": 51,
+  "findings": [
+    {
+      "severity": "critical",
+      "title": "Weak/default credentials accepted at /login",
+      "detail": "Default credentials admin/admin123 grant access - takeover and credential-stuffing risk",
+      "evidence": "POST /login username=admin password=admin123",
+      "module": "weak_credentials",
+      "owasp": "A07"
+    },
+    {
+      "severity": "critical",
+      "title": "JWT alg=none accepted at /profile",
+      "detail": "Server verifies tokens without signature - full auth bypass",
+      "evidence": "token=eyJhbGciOiAibm9uZSIsICJ0eXAiOiAiSldUIn0.eyJ1c2VyIjoiYWRtaW4i...",
+      "module": "jwt_flaws",
+      "owasp": "A07"
+    },
+    {
+      "severity": "high",
+      "title": "Missing header: Content-Security-Policy",
+      "detail": "CSP missing - XSS/supply risk higher",
+      "evidence": "GET http://127.0.0.1:8080",
+      "module": "security_headers",
+      "owasp": "A05"
+    },
+    {
+      "severity": "high",
+      "title": "Reflected XSS in param 'q'",
+      "detail": "Raw payload reflected without encoding at /search",
+      "evidence": "payload=XSS (Cross-Site Scripting) PAYLOAD LIST",
+      "module": "reflected_xss",
+      "owasp": "A03"
+    },
+    {
+      "severity": "high",
+      "title": "Reflected XSS in param 'q'",
+      "detail": "Raw payload reflected without encoding at /products",
+      "evidence": "payload=XSS (Cross-Site Scripting) PAYLOAD LIST",
+      "module": "reflected_xss",
+      "owasp": "A03"
+    },
+    {
+      "severity": "high",
+      "title": "Command injection via 'host' (output echoed)",
+      "detail": "uid=... output echoed (id command executed) at /ping",
+      "evidence": "payload=127.0.0.1;id;#",
+      "module": "command_injection",
+      "owasp": "A03"
+    },
+    {
+      "severity": "high",
+      "title": "str.format SSTI via param 'name'",
+      "detail": "Python .format() evaluates user-controlled template input - config/attribute access leaks secrets at /ssti",
+      "evidence": "{CONFIG} rendered config/secret data",
+      "module": "ssti",
+      "owasp": "A03"
+    },
+    {
+      "severity": "high",
+      "title": "XXE at /xml (entity resolved in-band)",
+      "detail": "Custom XML entity resolved by server - file read/SSRF possible",
+      "evidence": "<?xml version=\"1.0\"?><!DOCTYPE websentry [<!ENTITY xxe \"WEBS-XXE-CANARY\">]><websentry><content>&xxe;",
+      "module": "xxe",
+      "owasp": "A03"
+    },
+    {
+      "severity": "high",
+      "title": "Path traversal / LFI via 'file' (/etc/passwd read)",
+      "detail": "Linux passwd contents returned at /download",
+      "evidence": "payload=/etc/passwd",
+      "module": "path_traversal",
+      "owasp": "A01"
+    },
+    {
+      "severity": "high",
+      "title": "SSRF via 'url' - Internal loopback service reachable",
+      "detail": "Server fetched internal/metadata URL at /fetch",
+      "evidence": "payload=http://127.0.0.1:8080/",
+      "module": "ssrf",
+      "owasp": "A10"
+    },
+    {
+      "severity": "high",
+      "title": "Open redirect via 'to'",
+      "detail": "302 Location to attacker domain at /redirect",
+      "evidence": "Location: https://websentry-evil.test",
+      "module": "open_redirect",
+      "owasp": "A01"
+    },
+    {
+      "severity": "high",
+      "title": "CRLF / header injection via parameter",
+      "detail": "Injected CRLF produced a new response header at /jump",
+      "evidence": "http://127.0.0.1:8080/jump?next=https%3A%2F%2Fwebsentry-evil.test%0D%0AX-Injected%3A+websentry",
+      "module": "crlf_injection",
+      "owasp": "A05"
+    },
+    {
+      "severity": "high",
+      "title": "Host header injection at /reset (form POST)",
+      "detail": "Reset/confirmation link built from attacker-controlled Host header - password-reset poisoning",
+      "evidence": "POST /reset with Host: websentry-evil.test",
+      "module": "host_header_injection",
+      "owasp": "A05"
+    },
+    {
+      "severity": "high",
+      "title": "CORS reflects arbitrary Origin at /cors",
+      "detail": "ACAO echoes attacker origin with credentials",
+      "evidence": "Origin: https://websentry-evil.test -> ACAO: https://websentry-evil.test",
+      "module": "cors",
+      "owasp": "A05"
+    },
+    {
+      "severity": "high",
+      "title": "403/401 bypass on /admin",
+      "detail": "Access control bypassed with headers/path variant (/admin)",
+      "evidence": "status 403 -> 200",
+      "module": "auth_bypass",
+      "owasp": "A01"
+    },
+    {
+      "severity": "high",
+      "title": "Exposed: /.env",
+      "detail": "Environment file exposed - secrets/keys",
+      "evidence": "HTTP 200, 284 bytes",
+      "module": "sensitive_files",
+      "owasp": "A05"
+    },
+    {
+      "severity": "high",
+      "title": "Exposed: /.git/config",
+      "detail": "Git repository exposed - source leak",
+      "evidence": "HTTP 200, 239 bytes",
+      "module": "sensitive_files",
+      "owasp": "A05"
+    },
+    {
+      "severity": "high",
+      "title": "Exposed: /.git/HEAD",
+      "detail": "Git repository exposed",
+      "evidence": "HTTP 200, 23 bytes",
+      "module": "sensitive_files",
+      "owasp": "A05"
+    },
+    {
+      "severity": "high",
+      "title": "Exposed: /backup.sql",
+      "detail": "Database backup exposed",
+      "evidence": "HTTP 200, 440 bytes",
+      "module": "sensitive_files",
+      "owasp": "A05"
+    },
+    {
+      "severity": "high",
+      "title": "GraphQL introspection enabled at /graphql",
+      "detail": "Full schema readable - map queries/mutations for attack",
+      "evidence": "{\n  \"data\": {\n    \"__schema\": {\n      \"types\": [\n        {\n          \"name\": \"User\",\n          \"fields\": [\n            {\n              \"name\": \"id\"\n  ",
+      "module": "graphql_introspection",
+      "owasp": "A05"
+    },
+    {
+      "severity": "high",
+      "title": "Verbose error page at /error?x=1&y=0",
+      "detail": "Python stack trace exposed - internal paths/libraries visible",
+      "evidence": "Traceback (most recent call last)",
+      "module": "verbose_errors",
+      "owasp": "A09"
+    },
+    {
+      "severity": "medium",
+      "title": "Missing header: X-Frame-Options",
+      "detail": "Framing possible - clickjacking risk",
+      "evidence": "GET http://127.0.0.1:8080",
+      "module": "security_headers",
+      "owasp": "A05"
+    },
+    {
+      "severity": "medium",
+      "title": "Missing header: Strict-Transport-Security",
+      "detail": "HSTS missing - downgrade/MITM risk",
+      "evidence": "GET http://127.0.0.1:8080",
+      "module": "security_headers",
+      "owasp": "A05"
+    },
+    {
+      "severity": "medium",
+      "title": "Cookie 'session' missing flags: httponly, secure, samesite",
+      "detail": "Session cookie without httponly, secure, samesite - theft/CSRF risk",
+      "evidence": "session=YWRtaW46YWRtaW4=; Path=/",
+      "module": "cookie_flags",
+      "owasp": "A05"
+    },
+    {
+      "severity": "medium",
+      "title": "Dangerous DOM sink with source data (/dom)",
+      "detail": "innerHTML receives data from a browser-controlled source",
+      "evidence": "innerHTML = 'Note: ' + location.hash",
+      "module": "dom_xss",
+      "owasp": "A03"
+    },
+    {
+      "severity": "medium",
+      "title": "DOM sink + browser-controlled source (/dom)",
+      "detail": "innerHTML/document.write style sink and a location-based source share the same script - manual DOM XSS review recommended",
+      "evidence": "sink=.innerHTML = source=location.search",
+      "module": "dom_xss",
+      "owasp": "A03"
+    },
+    {
+      "severity": "medium",
+      "title": "HTML injection in param 'title'",
+      "detail": "Attacker-controlled markup injected at /card",
+      "evidence": "probe=<websentry-tag>",
+      "module": "html_injection",
+      "owasp": "A03"
+    },
+    {
+      "severity": "medium",
+      "title": "HTML injection in param 'body'",
+      "detail": "Attacker-controlled markup injected at /card",
+      "evidence": "probe=<websentry-tag>",
+      "module": "html_injection",
+      "owasp": "A03"
+    },
+    {
+      "severity": "medium",
+      "title": "Page can be framed (clickjacking)",
+      "detail": "No X-Frame-Options / CSP frame-ancestors",
+      "evidence": "GET /",
+      "module": "clickjacking",
+      "owasp": "A05"
+    },
+    {
+      "severity": "medium",
+      "title": "CSRF: POST form without token at /login",
+      "detail": "No anti-CSRF token field in form",
+      "evidence": "<form method=\"POST\" action=\"/login\">",
+      "module": "csrf",
+      "owasp": "A01"
+    },
+    {
+      "severity": "medium",
+      "title": "CSRF: POST form without token at /transfer",
+      "detail": "No anti-CSRF token field in form",
+      "evidence": "<form method=\"POST\" action=\"/transfer\">",
+      "module": "csrf",
+      "owasp": "A01"
+    },
+    {
+      "severity": "medium",
+      "title": "Sequential IDs accessible without auth (IDOR) /search?q=laptop",
+      "detail": "4 sequential object IDs returned user data with no authentication - verify ownership checks",
+      "evidence": "GET http://127.0.0.1:8080/search?q=laptop&q=1 .. 4",
+      "module": "idor",
+      "owasp": "A01"
+    },
+    {
+      "severity": "medium",
+      "title": "Admin panel exposed: /admin-internal",
+      "detail": "Login brute-force surface / sensitive functionality",
+      "evidence": "HTTP 200, 188 bytes",
+      "module": "exposed_admin",
+      "owasp": "A05"
+    },
+    {
+      "severity": "medium",
+      "title": "Directory listing enabled: /files/",
+      "detail": "Attacker can browse and download all files",
+      "evidence": "files/",
+      "module": "directory_listing",
+      "owasp": "A05"
+    },
+    {
+      "severity": "medium",
+      "title": "Insecure Python deserialization surface at /deserialize",
+      "detail": "Server restored a serialized Python object (pickle) - RCE via crafted opcodes/gadget payloads",
+      "evidence": "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n<meta name=\"generator\" content=\"SentryShop 1.0-beta build 20260501\">\n",
+      "module": "deserialization",
+      "owasp": "A08"
+    },
+    {
+      "severity": "medium",
+      "title": "Internal IP disclosed at /debug",
+      "detail": "Private/internal address leaked in response - aids SSRF/pivot",
+      "evidence": "10.0.0.12",
+      "module": "internal_ip",
+      "owasp": "A05"
+    },
+    {
+      "severity": "medium",
+      "title": "No HTTPS (plain HTTP)",
+      "detail": "Traffic can be sniffed/MITM'd",
+      "evidence": "",
+      "module": "tls_ssl",
+      "owasp": "A02"
+    },
+    {
+      "severity": "low",
+      "title": "Missing header: X-Content-Type-Options",
+      "detail": "MIME-sniffing possible",
+      "evidence": "GET http://127.0.0.1:8080",
+      "module": "security_headers",
+      "owasp": "A05"
+    },
+    {
+      "severity": "low",
+      "title": "Missing header: Referrer-Policy",
+      "detail": "Referrer leakage possible",
+      "evidence": "GET http://127.0.0.1:8080",
+      "module": "security_headers",
+      "owasp": "A05"
+    },
+    {
+      "severity": "low",
+      "title": "Missing header: Permissions-Policy",
+      "detail": "Browser feature policy not set",
+      "evidence": "GET http://127.0.0.1:8080",
+      "module": "security_headers",
+      "owasp": "A05"
+    },
+    {
+      "severity": "low",
+      "title": "Missing header: Cross-Origin-Opener-Policy",
+      "detail": "COOP missing (XS-Leaks)",
+      "evidence": "GET http://127.0.0.1:8080",
+      "module": "security_headers",
+      "owasp": "A05"
+    },
+    {
+      "severity": "low",
+      "title": "Missing header: Cross-Origin-Resource-Policy",
+      "detail": "CORP missing (resource XS-Leaks)",
+      "evidence": "GET http://127.0.0.1:8080",
+      "module": "security_headers",
+      "owasp": "A05"
+    },
+    {
+      "severity": "low",
+      "title": "Server version disclosed",
+      "detail": "Version in Server header helps match known exploits",
+      "evidence": "Server: WebSentry-Lab/1.0 ",
+      "module": "server_disclosure",
+      "owasp": "A05"
+    },
+    {
+      "severity": "low",
+      "title": "JWT has no exp (expiry) claim",
+      "detail": "Tokens may be replayable indefinitely",
+      "evidence": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiYWRtaW4iLCJyb2xlIjoidXNlciIsIml",
+      "module": "jwt_flaws",
+      "owasp": "A07"
+    },
+    {
+      "severity": "info",
+      "title": "Target reachable",
+      "detail": "HTTP 200, 2783 bytes",
+      "evidence": "",
+      "module": "reachability",
+      "owasp": ""
+    },
+    {
+      "severity": "info",
+      "title": "Generator meta tag disclosed",
+      "detail": "SentryShop 1.0-beta build 20260501",
+      "evidence": "<meta name=\"generator\" content=\"SentryShop 1.0-beta build 20260501",
+      "module": "tech_stack",
+      "owasp": "A05"
+    },
+    {
+      "severity": "info",
+      "title": "File upload endpoint found at /upload",
+      "detail": "Test for unrestricted upload, extension bypass, path traversal, XXE in docx/svg, EICAR etc.",
+      "evidence": "action=/upload",
+      "module": "file_upload",
+      "owasp": "A05"
+    },
+    {
+      "severity": "info",
+      "title": "robots.txt lists hidden paths",
+      "detail": "Disallow entries reveal internal structure - review manually",
+      "evidence": "/admin | /admin-internal | /debug | /backup.sql | /.env | /files/ | /api/users",
+      "module": "robots_secrets",
+      "owasp": "A05"
+    },
+    {
+      "severity": "info",
+      "title": "robots.txt reveals accessible path: /debug",
+      "detail": "Hidden path listed in robots.txt is reachable",
+      "evidence": "HTTP 200, 1679 bytes",
+      "module": "robots_secrets",
+      "owasp": "A05"
+    },
+    {
+      "severity": "info",
+      "title": "robots.txt reveals accessible path: /files/",
+      "detail": "Hidden path listed in robots.txt is reachable",
+      "evidence": "HTTP 200, 1305 bytes",
+      "module": "robots_secrets",
+      "owasp": "A05"
+    },
+    {
+      "severity": "info",
+      "title": "robots.txt reveals accessible path: /api/users",
+      "detail": "Hidden path listed in robots.txt is reachable",
+      "evidence": "HTTP 200, 696 bytes",
+      "module": "robots_secrets",
+      "owasp": "A05"
+    }
+  ]
+}
