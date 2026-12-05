@@ -1,0 +1,1 @@
+"""WebSentry core package."""

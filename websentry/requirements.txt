@@ -1,0 +1,4 @@
+# WebSentry runtime dependencies
+# requests is optional - WebSentry falls back to the Python stdlib without it,
+# but requests enables connection pooling and better TLS behaviour.
+requests>=2.25
