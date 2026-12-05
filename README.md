@@ -1,6 +1,13 @@
-# WebSentry v2.1 — All-in-One Web Pentesting & Bug Bounty Detector (61 Modules)
+# WebSentry v2.2 — All-in-One Web Pentesting & Bug Bounty Detector (64 Modules, 2432 Templates)
 
-A single-file Python toolkit for **authorized** penetration testing and security education. WebSentry v2.1 packs **61 detection modules** covering the vulnerability classes that still get paid in today's bug bounty era — from classic injection to request smuggling, JWT attacks, GraphQL abuse, prototype pollution, str.format SSTI, weak/default credentials and form-POST injection probing.
+A single-file Python toolkit for **authorized** penetration testing and security education. WebSentry v2.2 packs **64 detection modules** backed by a **2432-template pattern database** covering the vulnerability classes that still get paid in today's bug bounty era — from classic injection to request smuggling, JWT attacks, GraphQL abuse, prototype pollution, str.format SSTI, weak/default credentials and form-POST injection probing.
+
+**New in v2.2**
+- **2432+ detection templates** (1730 path + 106 body-pattern + 596 payload templates across 15 stack families) — `websentry_templates.py`
+- **Progressive 3-phase scanning** — recon first, pattern-guided deep-dive on what was found, remaining modules after
+- **Smart-skip engine** — pattern recognition disables useless scanning (no login form → no credential brute; no GraphQL markers → no GraphQL probes; catch-all SPA without parameters → no injection sweeps)
+- **Anti-false-positive baseline** — random-path fingerprinting detects SPA catch-alls (Flutter/React soft-404s); every path probe is byte-compared + body-marker validated, so "everything returns 200" sites no longer produce 35 fake findings
+- **Reports directory** — JSON reports saved to `reports/` next to the script (override with `--report-dir`)
 
 > **Ethics & legality** — For education and authorized testing ONLY. Scanning systems you do not own or lack *written* permission to test is illegal in most jurisdictions (CFAA in the US, IT Act 2000 Sec 43/66 in India, Computer Misuse Act in the UK, EU NIS2). The scanner enforces a mandatory `--authorized` gate before every run.
 
@@ -10,11 +17,14 @@ A single-file Python toolkit for **authorized** penetration testing and security
 
 | File | Description |
 |---|---|
-| `vuln_detector.py` | WebSentry scanner — 61 modules, single file, only dependency is `requests` |
+| `vuln_detector.py` | WebSentry scanner — 64 modules, single file, only dependency is `requests` |
+| `websentry_templates.py` | 2432-template detection database (auto-loaded when placed next to the script) |
 | `xss-inject.txt` | ~357 XSS payloads across 12 categories (auto-loaded by the XSS module when placed next to the script) |
 | `test_server/test_server.py` | Deliberately vulnerable practice app ("SentryShop") with **51 planted flaws** for safe localhost testing |
-| `sample_report_demo.json` | Sample JSON report from a full scan against the practice app (51 findings) |
+| `test_server/mock_catchall_spa.py` | Mock Flutter-style catch-all SPA fixture — reproduce the anti-false-positive baseline validation (55 fake findings → 17 real) |
+| `sample_report_demo.json` | Sample JSON report from a full v2.2 scan against the practice app (53 findings, `templates` + `skipped_modules` fields included) |
 | `websentry/` | **Modular toolkit** — 53 independent tools across 7 categories with a unified CLI (see `websentry/README.md`) |
+| `reports/` | JSON scan reports land here automatically (created on first scan) |
 
 ---
 
@@ -41,8 +51,15 @@ python3 vuln_detector.py https://your-target.example --authorized --modules sqli
 # 5. Skip noisy modules
 python3 vuln_detector.py https://your-target.example --authorized --skip rate_limit,email_enumeration
 
-# 6. List all 61 modules
+# 6. List all 64 modules
 python3 vuln_detector.py --list-modules
+
+# 7. Template database stats (families + counts)
+python3 vuln_detector.py --list-templates
+
+# 8. Custom report directory / disable templates
+python3 vuln_detector.py https://your-target.example --authorized --report-dir /tmp/scans
+python3 vuln_detector.py https://your-target.example --authorized --no-templates
 ```
 
 **Requirements:** Python 3.7+, `requests`. Everything else is stdlib.
@@ -50,6 +67,72 @@ python3 vuln_detector.py --list-modules
 **Note:** `--authorized` is mandatory — without it the scanner exits with an authorization-gate message.
 
 ---
+
+## Template engine & progressive scanning (v2.2)
+
+### Three phases, found-first
+
+```
+PHASE 1/3  Recon & fingerprint        headers, cookies, server/stack/WAF, CMS, robots
+PHASE 2/3  Guided deep-dive           2000+ path-template sweep, body-pattern scan,
+                                      stack-specific families (WordPress/Spring/
+                                      Laravel/Tomcat/…), payload escalation on
+                                      parameters that already showed injection
+PHASE 3/3  Remaining standard modules injection, auth, JWT/OAuth, IDOR, TLS…
+```
+
+Phase 2 detects your stack from page/JS patterns (wp-content, actuator, php://
+artifacts, graphql markers…) and probes ONLY the matching template families —
+a WordPress site gets WordPress deep-dive, a Spring app gets the full
+actuator/* sweep, anything else skips those hundreds of requests entirely.
+
+### Smart skips (pattern recognition)
+
+| Pattern detected | Modules skipped |
+|---|---|
+| No login form / catch-all SPA | `weak_credentials`, `rate_limit`, `email_enumeration` |
+| No forms at all | `csrf` |
+| No GraphQL markers in page/JS (SPA) | `graphql_introspection` |
+| Catch-all SPA with no parameter surface | all 21 injection-family modules, `idor`, `verbose_errors`, `internal_ip`, `file_upload`, `jwt_flaws`, `oauth_misconfig` |
+
+Skipped modules are printed during the scan and recorded under
+`skipped_modules` in the JSON report — nothing is silently dropped.
+
+### Anti-false-positive baseline (SPA soft-404 fix)
+
+Modern SPA hosts (Flutter/React) return the same `index.html` with HTTP 200 for
+EVERY path — old scanners report `/id_rsa`, `/backup.sql`, `/phpmyadmin/` as
+"exposed". WebSentry v2.2:
+
+1. Fetches 3 random nonexistent paths + the homepage before scanning;
+2. Fingerprints each response (status, size, SHA-1 of body);
+3. Skips any probe whose response is byte-identical to the baseline;
+4. Validates every remaining hit against a per-template body **marker**
+   (`id_rsa` must contain `PRIVATE KEY`, a `.zip` must start with `PK`, …);
+5. Uses a HEAD-first sweep — catch-all noise is filtered by Content-Length
+   before the GET is even sent.
+
+Reproduce the validation locally:
+
+```bash
+python3 test_server/mock_catchall_spa.py 9102 &          # mock Flutter catch-all SPA
+python3 vuln_detector.py http://127.0.0.1:9102 --authorized
+# expect: "catch-all/SPA fallback detected", 0 critical/high,
+# only the real /.DS_Store + headers + keys findings
+```
+
+On a real Flutter SPA scan this cut **55 findings → 17, all real** (headers,
+real `.DS_Store`, public-by-design Google keys downgraded to `low` with
+referrer/API-restriction guidance, third-party bundled libraries tagged
+`[third-party lib]`).
+
+### Reports
+
+JSON reports are written to `reports/` beside the script:
+
+```bash
+reports/vuln_report_<host>_<YYYYmmdd_HHMMSS>.json
+```
 
 ### Modular toolkit (`websentry/`)
 
@@ -67,9 +150,16 @@ See `websentry/README.md` for the full tool table and plugin API.
 
 ---
 
-## The 61 modules
+## The 64 modules
 
 Every finding is tagged with its OWASP Top 10 (2021) category and module name.
+
+### Template engine (v2.2)
+| Module | OWASP | What it detects |
+|---|---|---|
+| `template_sweep` | A05 | 1730 path templates (backups, configs, logs, VCS, IDE, CI/CD, admin panels, API/debug surfaces) with body-marker validation |
+| `template_body` | A09/A02 | 106 body patterns — 60+ secret formats (AWS/Stripe/GitHub/Slack/Telegram/…), 40+ verbose-error signatures, leak markers |
+| `guided_deepdive` | varies | Stack-family deep-dive (WordPress/Spring/Laravel/Django/Symfony/Tomcat/Go/Node/ASP.NET/GraphQL/admin/git/docker) + payload escalation on confirmed injection points |
 
 ### Recon & configuration (passive)
 | Module | OWASP | What it detects |
@@ -160,9 +250,12 @@ Findings are printed sorted by severity and saved to a JSON report:
 
 ```json
 {
-  "tool": "WebSentry v2.1",
+  "tool": "WebSentry v2.2",
   "target": "http://127.0.0.1:8080",
-  "modules_total": 61,
+  "modules_total": 64,
+  "catch_all_spa": false,
+  "templates": {"path_templates": 1730, "body_templates": 106, "payload_templates": 596},
+  "skipped_modules": {"graphql_introspection": "no GraphQL markers in page/JS"},
   "findings_count": 51,
   "findings": [
     {
@@ -177,7 +270,7 @@ Findings are printed sorted by severity and saved to a JSON report:
 }
 ```
 
-See `sample_report_demo.json` for a full example (51 findings from the practice app).
+See `sample_report_demo.json` for a full example (53 findings from the practice app).
 
 ---
 
