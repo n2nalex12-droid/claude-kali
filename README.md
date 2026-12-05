@@ -1,8 +1,8 @@
-# WebSentry — Educational Web Vulnerability Detector
+# WebSentry v2.1 — All-in-One Web Pentesting & Bug Bounty Detector (61 Modules)
 
-A lightweight Python toolkit for **authorized** penetration testing and security education. It bundles a multi-module web vulnerability scanner, a curated XSS payload reference, and a deliberately vulnerable demo application so you can practice safely on `localhost`.
+A single-file Python toolkit for **authorized** penetration testing and security education. WebSentry v2.1 packs **61 detection modules** covering the vulnerability classes that still get paid in today's bug bounty era — from classic injection to request smuggling, JWT attacks, GraphQL abuse, prototype pollution, str.format SSTI, weak/default credentials and form-POST injection probing.
 
-> **Ethics & legality** — This project exists for education and authorized testing only. Scanning systems you do not own or lack *written* permission to test is illegal in most jurisdictions (e.g., CFAA in the US, IT Act 2000 Sec 43/66 in India, Computer Misuse Act in the UK). The scanner enforces an `--authorized` gate to make you acknowledge this before every run.
+> **Ethics & legality** — For education and authorized testing ONLY. Scanning systems you do not own or lack *written* permission to test is illegal in most jurisdictions (CFAA in the US, IT Act 2000 Sec 43/66 in India, Computer Misuse Act in the UK, EU NIS2). The scanner enforces a mandatory `--authorized` gate before every run.
 
 ---
 
@@ -10,77 +10,226 @@ A lightweight Python toolkit for **authorized** penetration testing and security
 
 | File | Description |
 |---|---|
-| `vuln_detector.py` | The WebSentry scanner — 9 detection modules (only dependency: `requests`) |
-| `xss-inject.txt` | ~350 XSS payloads organized into 13 categories (basic injection, event handlers, encoding bypasses, context breaking, mXSS, etc.) |
-| `demo_vuln_server.py` | A deliberately vulnerable demo app with 5 planted flaws, for safe local testing |
-
----
-
-## Features
-
-`vuln_detector.py` ships nine modules that run in a single pass:
-
-1. **Security response headers audit** — checks for CSP, `X-Frame-Options`, `X-Content-Type-Options`, HSTS, Referrer-Policy and more.
-2. **Reflected XSS** — probes discovered forms and URL parameters with payload variants; auto-discovers HTML forms.
-3. **Error-based SQL injection** — fingerprinting for MySQL, MSSQL, PostgreSQL, Oracle and SQLite error signatures.
-4. **Sensitive file exposure** — scans 24 common paths (`.env`, `.git/config`, `phpinfo.php`, backup archives, …).
-5. **Directory listing** — detects `Index of /` pages that leak directory contents.
-6. **Open redirect** — tests redirect parameters for unvalidated external targets.
-7. **Cookie security flags** — flags cookies missing `HttpOnly`, `Secure`, or `SameSite`.
-8. **Weak TLS cipher suites** — enumerates SSL/TLS ciphers and reports deprecated ones (SSLv3, RC4, 3DES, …).
-9. **Information disclosure** — server banners, version fingerprints, verbose error pages.
-
-The JSON report groups every finding by severity (`CRITICAL` → `HIGH` → `MEDIUM` → `LOW` → `INFO`) with evidence and a suggested remediation for each.
+| `vuln_detector.py` | WebSentry scanner — 61 modules, single file, only dependency is `requests` |
+| `xss-inject.txt` | ~357 XSS payloads across 12 categories (auto-loaded by the XSS module when placed next to the script) |
+| `test_server/test_server.py` | Deliberately vulnerable practice app ("SentryShop") with **51 planted flaws** for safe localhost testing |
+| `sample_report_demo.json` | Sample JSON report from a full scan against the practice app (51 findings) |
+| `websentry/` | **Modular toolkit** — 53 independent tools across 7 categories with a unified CLI (see `websentry/README.md`) |
 
 ---
 
 ## Quick start
 
 ```bash
-# 1. Start the intentionally vulnerable demo app (port 8080)
-python3 demo_vuln_server.py
+pip install requests
 
-# 2. In another terminal, scan it
+# 1. Start the intentionally vulnerable practice app (port 8080)
+python3 test_server/test_server.py
+
+# (optional) list all 51 planted bugs
+python3 test_server/test_server.py --cheatsheet
+
+# 2. Full scan
 python3 vuln_detector.py http://127.0.0.1:8080 --authorized
 
-# 3. Tune request pacing (seconds between requests)
-python3 vuln_detector.py http://127.0.0.1:8080 --authorized --delay 0.5
+# 3. Fast mode (skips time-based SQLi, smuggling & command-timing checks)
+python3 vuln_detector.py https://your-target.example --authorized --fast
+
+# 4. Run selected modules only
+python3 vuln_detector.py https://your-target.example --authorized --modules sqli,ssrf,jwt,cors
+
+# 5. Skip noisy modules
+python3 vuln_detector.py https://your-target.example --authorized --skip rate_limit,email_enumeration
+
+# 6. List all 61 modules
+python3 vuln_detector.py --list-modules
 ```
 
-A scan against the demo server produces a JSON report similar to `vuln_report_*.json`, detecting all five planted vulnerabilities: reflected XSS on `/search`, SQL error leakage on `/product`, exposed `.env`, directory listing under `/uploads/`, and an open redirect at `/redirect`.
+**Requirements:** Python 3.7+, `requests`. Everything else is stdlib.
 
-**Requirements:** Python 3.7+ and the `requests` library (`pip install requests`).
+**Note:** `--authorized` is mandatory — without it the scanner exits with an authorization-gate message.
 
-**Note:** `--authorized` is mandatory; without it the scanner exits with an authorization-gate message.
+---
+
+### Modular toolkit (`websentry/`)
+
+Prefer per-tool control? The `websentry/` package ships **53 independent tools**
+(recon, discovery, injection, auth, api, cms, network) behind one CLI with
+built-in rate limiting, custom wordlists and JSON reports:
+
+```bash
+python3 websentry/websentry.py --list
+python3 websentry/websentry.py http://127.0.0.1:8080 --authorized --tools all
+bash websentry/examples/run_demo.sh   # self-test against the bundled demo app
+```
+
+See `websentry/README.md` for the full tool table and plugin API.
+
+---
+
+## The 61 modules
+
+Every finding is tagged with its OWASP Top 10 (2021) category and module name.
+
+### Recon & configuration (passive)
+| Module | OWASP | What it detects |
+|---|---|---|
+| `security_headers` | A05 | Missing CSP, HSTS, X-Frame-Options, COOP/CORP, etc. |
+| `cookie_flags` | A05 | Cookies missing `HttpOnly` / `Secure` / `SameSite` |
+| `server_disclosure` | A05 | Version leak in `Server` / `X-Powered-By` |
+| `tech_stack` | A06 | CMS/framework/generator fingerprints |
+| `waf_fingerprint` | A05 | Cloudflare / Akamai / Imperva / AWS WAF / F5 etc. |
+| `tls_ssl` | A02 | Plain HTTP, old protocols, weak ciphers |
+| `clickjacking` | A05 | No XFO / frame-ancestors |
+| `csp_weakness` | A05 | `unsafe-inline`, wildcard sources in CSP |
+| `mixed_content` | A02 | `http://` resources on HTTPS pages |
+| `session_security` | A07 | Short / predictable session tokens |
+| `dom_xss` | A03 | DOM sinks fed from `location.*`, `postMessage`, etc. |
+| `csrf` | A01 | POST forms without anti-CSRF token |
+| `file_upload` | A05 | File-upload endpoints (upload attack surface) |
+| `postmessage` | A05 | `postMessage` with wildcard `*` + message listeners |
+| `secrets_in_js` | A02 | AWS keys, Stripe/GitHub/Slack tokens, JWTs, creds in JS |
+| `source_maps` | A05 | Exposed `.map` files (source code recovery) |
+| `email_disclosure` | A09 | Email addresses in page source |
+| `internal_ip` | A05 | Private/internal IP leak in responses |
+| `websocket` | A05 | WS endpoints in client code |
+| `s3_buckets` | A05 | S3 bucket URLs disclosed |
+
+### Injection family (active)
+| Module | OWASP | What it detects |
+|---|---|---|
+| `reflected_xss` | A03 | Raw payload reflection (uses `xss-inject.txt`) |
+| `html_injection` | A03 | Attacker-controlled markup injection |
+| `sqli_error` | A03 | MySQL/MSSQL/Postgres/Oracle/SQLite/Mongo error leaks |
+| `sqli_boolean` | A03 | Boolean-based blind SQLi (response diff) |
+| `sqli_time` | A03 | Time-based blind SQLi (`SLEEP` / `WAITFOR`) |
+| `nosql_injection` | A03 | Mongo `$ne` / `$gt` / `$regex` auth bypass |
+| `ldap_injection` | A03 | LDAP filter injection |
+| `xpath_injection` | A03 | XPath injection |
+| `command_injection` | A03 | OS command injection (echoed output + time-based) |
+| `ssti` | A03 | SSTI in Jinja2/Twig/Freemarker/Velocity/ERB |
+| `xxe` | A03 | XXE (in-band entity resolution + error leaks) |
+| `path_traversal` | A01 | LFI reading `/etc/passwd` / `win.ini` |
+| `lfi_wrappers` | A03 | PHP wrapper abuse (`php://filter`) |
+| `rfi` | A03 | Remote file inclusion via canary URL |
+| `prototype_pollution` | A03 | `__proto__` / `constructor` query pollution |
+| `deserialization` | A08 | PHP `O:` / Java `rO0AB` deserialization surface |
+
+### SSRF, redirects & request manipulation (active)
+| Module | OWASP | What it detects |
+|---|---|---|
+| `ssrf` | A10 | SSRF incl. AWS/Azure/GCP cloud metadata endpoints |
+| `open_redirect` | A01 | 302 + client-side redirects to attacker domain |
+| `crlf_injection` | A05 | HTTP response splitting / header injection |
+| `host_header_injection` | A05 | Host / X-Forwarded-Host trust |
+| `cache_poisoning` | A05 | Web cache poisoning via `X-Forwarded-Host` |
+| `request_smuggling` | A05 | CL.TE desync detection |
+| `cors` | A05 | Origin reflection, `null` origin, wildcard + credentials |
+| `http_methods` | A05 | TRACE (XST), PUT/DELETE enabled |
+| `oauth_misconfig` | A07 | `redirect_uri` not validated, client_id enumeration |
+
+### Access control & auth (active)
+| Module | OWASP | What it detects |
+|---|---|---|
+| `weak_credentials` | A07 | Default credentials (admin/admin123 style) accepted on login forms |
+| `jwt_flaws` | A07 | `alg=none` bypass, weak HMAC secrets (incl. secrets leaked in `/.env`), missing `exp` |
+| `idor` | A01 | Sequential IDs accessible without auth |
+| `auth_bypass` | A01 | 403 bypass via `X-Original-URL`, `X-Forwarded-For`, `..;/`, `%2e` |
+| `rate_limit` | A07 | No rate limiting on auth endpoints |
+| `email_enumeration` | A07 | Password-reset user enumeration |
+
+### Discovery & exposure (active)
+| Module | OWASP | What it detects |
+|---|---|---|
+| `sensitive_files` | A05 | `.git`, `.env`, backups, `id_rsa`, `/actuator/env`, `.npmrc`, … |
+| `exposed_admin` | A05 | Admin panels, phpMyAdmin, Tomcat manager |
+| `directory_listing` | A05 | `Index of /` pages |
+| `graphql_introspection` | A05 | GraphQL introspection enabled |
+| `api_docs` | A05 | Swagger / OpenAPI / Redoc / Spring docs exposed |
+| `xmlrpc` | A05 | WordPress XML-RPC enabled |
+| `cms_fingerprint` | A06/A07 | WP user enumeration via `/wp-json/wp/v2/users`, etc. |
+| `robots_secrets` | A05 | Hidden paths revealed by `robots.txt` |
+| `verbose_errors` | A09 | Stack traces, debug pages, exception details |
+| `subdomain_takeover` | A05 | Dangling DNS fingerprints (GitHub Pages, S3, Azure, Heroku…) |
+
+---
+
+## Output
+
+Findings are printed sorted by severity and saved to a JSON report:
+
+```json
+{
+  "tool": "WebSentry v2.1",
+  "target": "http://127.0.0.1:8080",
+  "modules_total": 61,
+  "findings_count": 51,
+  "findings": [
+    {
+      "severity": "critical",
+      "title": "JWT alg=none accepted at /profile",
+      "detail": "Server verifies tokens without signature - full auth bypass",
+      "evidence": "token=eyJhbGciOiAibm9uZSIsICJ0eXAi...",
+      "module": "jwt_flaws",
+      "owasp": "A07"
+    }
+  ]
+}
+```
+
+See `sample_report_demo.json` for a full example (51 findings from the practice app).
+
+---
+
+## Practice app — vulnerability map
+
+`test_server/test_server.py` plants **51 flaws (V01–V51)** so you can validate the scanner end-to-end against every major bug class. Run `python3 test_server/test_server.py --cheatsheet` for the full list. Highlights:
+
+| Endpoint | Planted flaw |
+|---|---|
+| `POST /login` | SQLi auth bypass, weak creds (`admin/admin123`), no rate limit, session fixation |
+| `GET /products?q=` | UNION + blind boolean SQLi (SQLite) |
+| `POST /ping` | OS command injection (echoed output + time-based) |
+| `POST /xml` | XXE — external entity local file read |
+| `GET /ssti?name=` | str.format SSTI (`{CONFIG}` leaks secrets) |
+| `POST /deserialize` | Insecure pickle deserialization (RCE) |
+| `GET /card?title=&body=` | HTML injection |
+| `GET /search?q=` | Reflected XSS (payload library loaded from `xss-inject.txt`) |
+| `GET/POST /comments` | Stored XSS |
+| `GET /dom?q=`, `/dom#` | DOM XSS (innerHTML + location.search/hash) |
+| `GET /fetch?url=` | SSRF — internal admin service + `file://` read |
+| `GET /redirect?to=` | Open redirect |
+| `GET /jump?next=` | CRLF / HTTP response splitting |
+| `Cookie: session=` | Forgeable base64 token, no HttpOnly/Secure/SameSite flags |
+| `GET /jwt` → `POST /jwt/verify` | JWT alg=none accepted, weak HMAC secret leaked in `/.env` |
+| `GET /reset` | Predictable MD5 reset token + Host-header poisoning of reset link |
+| `GET /admin` | Admin bypass via guessable `is_admin=1` cookie |
+| `GET /profile?id=` | IDOR — any user's profile (email/SSN) without auth |
+| `GET /admin-internal` | Unauthenticated internal admin endpoint |
+| `POST /api/user/update` | Mass assignment → role escalation |
+| `GET /download?file=`, `/view?page=` | Path traversal / LFI (`/etc/passwd`) |
+| `POST /upload`, `GET /files/` | Unrestricted upload + directory listing |
+| `/.env`, `/.git/config`, `/backup.sql`, `/debug`, `/error?code=` | Info disclosure, verbose traceback |
+| `GET /api/users`, `/graphql`, `/cors` | Excessive data exposure, introspection, CORS misconfig |
+| `POST /checkout`, `/coupon` | Price tampering, negative quantity, race condition, coupon enumeration |
+| `POST /transfer` | CSRF (no token) |
+| `GET /account/settings.css` | Cache deception |
+
+---
+
+## Bug-bounty workflow suggestion
+
+1. **Recon first** — passive modules (`tech_stack`, `waf_fingerprint`, `api_docs`, `secrets_in_js`) tell you what you are dealing with.
+2. **Wide active pass** — run the full scan with `--fast` on every in-scope host.
+3. **Deep dive** — re-run targeted modules (`--modules sqli,ssrf,jwt,auth_bypass`) with a lower `--delay` on interesting endpoints.
+4. **Manual verification** — every finding is a *lead*; confirm manually before reporting. Automatized results alone are rarely accepted by triage teams.
+5. **Report responsibly** — use the module's OWASP tag and evidence snippet in your report.
 
 ---
 
 ## Using the XSS payload list
 
-`xss-inject.txt` is a plain-text cheat sheet grouped by technique:
-
-- Basic script/tag injection
-- Event handlers (`onerror`, `onload`, `onfocus`, …)
-- Encoding & filter-bypass variants (HTML entities, UTF-7, case tricks)
-- Storage-oriented vectors (comment fields, profile fields)
-- DOM-based sinks (`innerHTML`, `document.write`, `location.*`)
-- CSP-bypass ideas and polyglot payloads
-
-Use it as reference material while manually testing forms, URLs, and rich-text inputs on targets you own.
-
----
-
-## Demo app vulnerability map
-
-`demo_vuln_server.py` plants exactly five flaws so you can validate the scanner end-to-end:
-
-| # | Endpoint | Flaw |
-|---|---|---|
-| 1 | `/search?q=` | Reflected XSS (raw output) |
-| 2 | `/product?id=` | Error-based SQLi (verbose DB error) |
-| 3 | `/.env` | Sensitive credential file exposed |
-| 4 | `/uploads/` | Directory listing enabled |
-| 5 | `/redirect?url=` | Unvalidated open redirect |
+`xss-inject.txt` is a plain-text cheat sheet grouped by technique: basic injection, event handlers, encoding/filter bypasses, DOM sinks, CSP-bypass ideas and polyglots. The scanner auto-loads it if it sits next to `vuln_detector.py`; otherwise it falls back to a built-in payload set.
 
 ---
 
@@ -88,7 +237,8 @@ Use it as reference material while manually testing forms, URLs, and rich-text i
 
 - [ ] I own the target **or** hold signed written permission.
 - [ ] I am scanning only the agreed scope (hosts, ports, endpoints).
-- [ ] I set a polite `--delay` to avoid disrupting the service.
+- [ ] I set a polite `--delay` (default 0.15s) to avoid disrupting the service.
+- [ ] Time-based modules (`sqli_time`, `command_injection`) are used sparingly on production targets.
 - [ ] I will report findings privately to the owner and not publish them without consent.
 
 ## License
