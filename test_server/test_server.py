@@ -255,7 +255,7 @@ def parse_xml_with_entities(raw):
     """Deliberately naive XML parser: resolves SYSTEM entities (V05)."""
     entities = {}
     for m in re.finditer(
-            r'<!ENTITY\s+([A-Za-z_][\w.-]*)\s+(?:SYSTEM\s+)?["\']([^"\']+)['"']\s*>',
+            r'<!ENTITY\s+([A-Za-z_][\w.-]*)\s+(?:SYSTEM\s+)?["\']([^"\']+)["\']\s*>',
             raw):
         entities[m.group(1)] = m.group(2)
     text = raw
