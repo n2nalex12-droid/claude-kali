@@ -376,6 +376,7 @@ class CombinedResponse:
     used for GET parameters."""
 
     def __init__(self, responses):
+        self.responses = list(responses)
         self.status_code = min(r.status_code for r in responses)
         primary = next(r for r in responses if r.status_code == self.status_code)
         self.headers = primary.headers
@@ -399,16 +400,18 @@ class VulnDetector:
         self.scheme = parsed.scheme or "http"
         self.host = parsed.hostname or ""
         self.port = parsed.port or (443 if self.scheme == "https" else 80)
-        self.delay = args.delay
-        self.timeout = args.timeout
+        self.delay = max(0.0, args.delay)
+        self.timeout = max(1, args.timeout)
         self.fast = args.fast
-        self.threads = args.threads
+        self.threads = max(1, args.threads)
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": USER_AGENT})
         self.session.verify = False
         self.findings = []
         self._seen = set()
         self._lock = threading_lock()
+        self._discovery_lock = threading_lock()
+        self.found_creds = None
         self.requests_made = 0
         self.errors = []
         self._home = None
@@ -456,18 +459,28 @@ class VulnDetector:
         except requests.RequestException:
             return None
 
+    def _open_raw_socket(self, host, port, timeout=4.0):
+        """Open a TCP socket, wrapped in TLS when targeting an https:// origin."""
+        raw = socket.create_connection((host, port), timeout=timeout)
+        raw.settimeout(timeout)
+        if self.scheme == "https":
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            return ctx.wrap_socket(raw, server_hostname=host)
+        return raw
+
     def raw_request(self, host, port, payload_bytes, timeout=4.0):
-        """Send a raw TCP payload, return all response bytes (or None)."""
+        """Send a raw TCP/TLS payload, return all response bytes (or None)."""
         try:
-            with socket.create_connection((host, port), timeout=timeout) as s:
-                s.settimeout(timeout)
+            with self._open_raw_socket(host, port, timeout=timeout) as s:
                 s.sendall(payload_bytes)
                 buf = b""
                 deadline = time.time() + timeout
                 while time.time() < deadline:
                     try:
                         chunk = s.recv(4096)
-                    except socket.timeout:
+                    except (socket.timeout, ssl.SSLWantReadError):
                         break
                     if not chunk:
                         break
@@ -526,66 +539,82 @@ class VulnDetector:
 
     # -------------------------------------------------- page/discovery cache
     def get_home(self):
-        if self._home is None:
-            r = self.safe_get(self.base_url)
-            self._home = r
-        return self._home
+        if self._home is not None:
+            return self._home
+        with self._discovery_lock:
+            if self._home is None:
+                self._home = self.safe_get(self.base_url)
+            return self._home
 
     def discover_links(self):
         """Same-origin links from homepage -> set of full URLs."""
         if self._links is not None:
             return self._links
-        links = set()
-        r = self.get_home()
-        if r is not None:
-            for href in re.findall(r'<a[^>]+href=["\']?([^"\'> ]+)', r.text, re.I):
-                full = urllib.parse.urljoin(self.base_url + "/", href)
-                if full.startswith(self.base_url):
-                    links.add(full.split("#")[0])
-        self._links = links
-        return links
+        with self._discovery_lock:
+            if self._links is not None:
+                return self._links
+            links = set()
+            base_parsed = urllib.parse.urlparse(self.base_url)
+            base_origin = (base_parsed.scheme.lower(), base_parsed.netloc.lower())
+            r = self._home if self._home is not None else self.safe_get(self.base_url)
+            if self._home is None and r is not None:
+                self._home = r
+            if r is not None:
+                for href in re.findall(r'<a[^>]+href=["\']?([^"\'> ]+)', r.text, re.I):
+                    full = urllib.parse.urljoin(self.base_url + "/", href).split("#")[0]
+                    fp = urllib.parse.urlparse(full)
+                    if (fp.scheme.lower(), fp.netloc.lower()) == base_origin:
+                        links.add(full)
+            self._links = links
+            return links
 
     def discover_form_targets(self):
         """[(probe_url, param_name)] from HTML forms + fallback params."""
         if self._forms is not None:
             return self._forms
-        targets = []
-        seen = set()
-        self._form_meta = {}
-        pages = ["/", "/index.php", "/index.html", "/search", "/product", "/products",
-                 "/login", "/register", "/ping", "/xml", "/upload", "/deserialize"]
-        for link in sorted(self.discover_links()):
-            path = urllib.parse.urlparse(link).path
-            if path not in ("", "/") and path not in pages and len(pages) < 26:
-                pages.append(path)
-        for page_path in pages:
-            r = self.safe_get(self.base_url + page_path)
-            if r is None or "<form" not in r.text.lower():
-                continue
-            # parse each <form> block separately: its action, method, fields
-            for chunk in re.split(r"<form\b", r.text, flags=re.I)[1:]:
-                chunk = chunk.split("</form>")[0]
-                mact = re.search(r"action=['\"]?([^'\" >]+)", chunk, re.I)
-                action = mact.group(1) if mact else ""
-                method = "POST" if re.search(r"method=['\"]?post", chunk, re.I) else "GET"
-                fields = [f for f in re.findall(
-                    r"<(?:input|textarea|select)[^>]*name=['\"]?([^'\" >]+)",
-                    chunk, re.I) if f.lower() not in ("submit", "button")]
-                if not fields:
+        links = self.discover_links()
+        with self._discovery_lock:
+            if self._forms is not None:
+                return self._forms
+            targets = []
+            seen = set()
+            form_meta = {}
+            pages = ["/", "/index.php", "/index.html", "/search", "/product", "/products",
+                     "/login", "/register", "/ping", "/xml", "/upload", "/deserialize"]
+            for link in sorted(links):
+                path = urllib.parse.urlparse(link).path
+                if path not in ("", "/") and path not in pages and len(pages) < 26:
+                    pages.append(path)
+            for page_path in pages:
+                r = self.safe_get(self.base_url + page_path)
+                if r is None or "<form" not in r.text.lower():
                     continue
-                full = urllib.parse.urljoin(self.base_url + page_path, action)
-                meta = self._form_meta.setdefault(full, {"fields": [], "method": method})
-                for name in fields:
-                    if name not in meta["fields"]:
-                        meta["fields"].append(name)
-                    key = (full, name)
-                    if key not in seen:
-                        seen.add(key)
-                        targets.append(key)
-        for p in ["q", "search", "id", "page", "cat", "msg", "name"]:
-            targets.append((self.base_url + "/", p))
-        self._forms = targets
-        return targets
+                # parse each <form> block separately: its action, method, fields
+                for chunk in re.split(r"<form\b", r.text, flags=re.I)[1:]:
+                    chunk = chunk.split("</form>")[0]
+                    mact = re.search(r"action=['\"]?([^'\" >]+)", chunk, re.I)
+                    action = mact.group(1) if mact else ""
+                    method = "POST" if re.search(r"method=['\"]?post", chunk, re.I) else "GET"
+                    fields = [f for f in re.findall(
+                        r"<(?:input|textarea|select)[^>]*name=['\"]?([^'\" >]+)",
+                        chunk, re.I) if f.lower() not in ("submit", "button")]
+                    if not fields:
+                        continue
+                    full = urllib.parse.urljoin(self.base_url + page_path, action)
+                    meta = form_meta.setdefault(full, {"fields": [], "method": method})
+                    for name in fields:
+                        if name not in meta["fields"]:
+                            meta["fields"].append(name)
+                        key = (full, name)
+                        if key not in seen:
+                            seen.add(key)
+                            targets.append(key)
+            for p in ["q", "search", "id", "page", "cat", "msg", "name"]:
+                targets.append((self.base_url + "/", p))
+            # publish both caches atomically so concurrent threads never read partial state
+            self._form_meta = form_meta
+            self._forms = targets
+            return targets
 
     def form_meta(self):
         """{action_url: {'fields': [...], 'method': 'POST'|'GET'}} (lazy discovery)."""
@@ -605,7 +634,7 @@ class VulnDetector:
                 targets.append((self.base_url + ep, p))
         for link in list(self.discover_links())[:20]:
             parsed = urllib.parse.urlparse(link)
-            if parsed.path in ("", "") or not parsed.query:
+            if not parsed.query:
                 continue
             for name, _val in urllib.parse.parse_qsl(parsed.query,
                                                      keep_blank_values=True):
@@ -632,8 +661,22 @@ class VulnDetector:
 
     @staticmethod
     def with_param(url, param, value):
-        sep = "&" if "?" in url else "?"
-        return f"{url}{sep}{urllib.parse.urlencode({param: value})}"
+        parsed = urllib.parse.urlsplit(url)
+        pairs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+        replaced = False
+        new_pairs = []
+        for k, v in pairs:
+            if k == param:
+                if not replaced:
+                    new_pairs.append((k, value))
+                    replaced = True
+            else:
+                new_pairs.append((k, v))
+        if not replaced:
+            new_pairs.append((param, value))
+        query = urllib.parse.urlencode(new_pairs)
+        return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc,
+                                        parsed.path, query, parsed.fragment))
 
     # =====================================================  1. security headers
     def m_security_headers(self):
@@ -693,14 +736,21 @@ class VulnDetector:
             if self.found_creds:
                 break
 
+    @staticmethod
+    def _get_set_cookies(resp):
+        raw = getattr(resp, "raw", None)
+        raw_hdrs = getattr(raw, "headers", None)
+        if raw_hdrs is not None and hasattr(raw_hdrs, "getlist"):
+            vals = raw_hdrs.getlist("Set-Cookie")
+            if vals:
+                return vals
+        return [v for k, v in resp.headers.items() if k.lower() == "set-cookie"]
+
     def m_cookie_flags(self):
         r = self.get_home()
         if r is None:
             return
-        set_cookies = []
-        for k, v in r.headers.items():
-            if k.lower() == "set-cookie":
-                set_cookies.append(v)
+        set_cookies = list(self._get_set_cookies(r))
         # active check: if weak/default credentials were accepted earlier,
         # log in and inspect the issued session cookie's flags
         creds = getattr(self, "found_creds", None)
@@ -708,8 +758,8 @@ class VulnDetector:
             url, uf, pf, u, p = creds
             resp = self.safe_post(url, data={uf: u, pf: p})
             if resp is not None:
-                for k, v in resp.headers.items():
-                    if k.lower() == "set-cookie" and "session" in v.lower():
+                for v in self._get_set_cookies(resp):
+                    if "session" in v.lower():
                         set_cookies.append(v)
                         break
         for sc in set_cookies:
@@ -775,11 +825,14 @@ class VulnDetector:
         xss_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "xss-inject.txt")
         if os.path.exists(xss_file):
             try:
+                xss_marker_re = re.compile(
+                    r"[<>\"']|javascript:|data:|%3c|&#|\\x3c|\\u003c|&lt;", re.I)
                 with open(xss_file, "r", errors="ignore") as fh:
                     file_payloads = [ln.strip() for ln in fh
                                      if ln.strip() and not ln.startswith("#")
                                      and ln.strip("=").strip("-").strip() != ""
-                                     and "evil.com" not in ln and len(ln.strip()) > 8]
+                                     and "evil.com" not in ln and len(ln.strip()) > 8
+                                     and xss_marker_re.search(ln)]
                 if file_payloads:
                     xss_payloads = file_payloads[:MAX_PAYLOADS_PER_PARAM]
             except OSError:
@@ -818,7 +871,7 @@ class VulnDetector:
                 pages.append((url, resp.text))
         sink_re = re.compile(
             r"(innerHTML|outerHTML|document\.write(?:ln)?|insertAdjacentHTML|eval\(|"
-            r"setTimout|setTimeout|Function\(|jQuery\.globalEval)"
+            r"setTimeout|Function\(|jQuery\.globalEval)"
             r"[^;\n]{0,80}(location\.(hash|search|href)|document\.URL|document\.referrer|"
             r"window\.name|postMessage)", re.I)
         seen_titles = set()
@@ -1043,15 +1096,18 @@ class VulnDetector:
                              f"payload={payload} -> {marker}", "ssti", "A03")
                     return
         # Python str.format SSTI: field access renders config objects - probe
-        # "{CONFIG}" and look for config/secret artifacts in the rendered page
+        # "{CONFIG}" and look for newly leaked config/secret artifacts
         for probe_url, param in targets[:6]:
+            r_base = self.probe(probe_url, param, "websentry")
+            base_low = r_base.text.lower() if r_base is not None else ""
             r_cfg = self.probe(probe_url, param, "{CONFIG}")
             if r_cfg is None:
                 continue
             low_cfg = r_cfg.text.lower()
             if "template render error" in low_cfg or "traceback" in low_cfg:
                 continue
-            if "secret" in low_cfg or "password" in low_cfg or "{'" in low_cfg:
+            if any(tok in low_cfg and tok not in base_low
+                   for tok in ("secret", "password", "{'")):
                 self.add("high", f"str.format SSTI via param '{param}'",
                          "Python .format() evaluates user-controlled template "
                          "input - config/attribute access leaks secrets at "
@@ -1140,13 +1196,17 @@ class VulnDetector:
                                      ("/fetch", "/proxy", "/webhook", "/report",
                                       "/import", "/url", "/link"))
         for probe_url, param in targets[:8]:
+            r_base = self.probe(probe_url, param, "websentry-baseline",
+                                allow_redirects=False)
+            base_text = r_base.text if r_base is not None else ""
             for payload_tmpl, sig, sev, why in SSRF_PAYLOADS:
                 payload = payload_tmpl.replace("{port}", str(self.port))
                 resp = self.probe(probe_url, param, payload,
                                   allow_redirects=False)
                 if resp is None:
                     continue
-                if re.search(sig, resp.text, re.I):
+                if re.search(sig, resp.text, re.I) and \
+                   not re.search(sig, base_text, re.I):
                     self.add(sev, f"SSRF via '{param}' - {why}",
                              f"Server fetched internal/metadata URL at "
                              f"{self.short(probe_url)}",
@@ -1167,12 +1227,14 @@ class VulnDetector:
                                   allow_redirects=False)
                 if resp is None:
                     continue
-                loc = resp.headers.get("Location", "")
-                if 300 <= resp.status_code < 400 and "websentry-evil.test" in loc:
-                    self.add("high", f"Open redirect via '{param}'",
-                             f"302 Location to attacker domain at {self.short(probe_url)}",
-                             f"Location: {loc}", "open_redirect", "A01")
-                    return
+                sub_resps = getattr(resp, "responses", [resp])
+                for sub in sub_resps:
+                    loc = sub.headers.get("Location", "")
+                    if 300 <= sub.status_code < 400 and "websentry-evil.test" in loc:
+                        self.add("high", f"Open redirect via '{param}'",
+                                 f"302 Location to attacker domain at {self.short(probe_url)}",
+                                 f"Location: {loc}", "open_redirect", "A01")
+                        return
                 body_head = resp.text[:3000].lower()
                 if "websentry-evil.test" in body_head and \
                    ("http-equiv=refresh" in body_head or "window.location" in body_head):
@@ -1288,31 +1350,31 @@ class VulnDetector:
         if self.fast:
             return
         probe = SMUGGLING_CLTE.replace(b"{host}", self.host.encode())
+        buf1, buf2 = b"", b""
         try:
-            with socket.create_connection((self.host, self.port), timeout=5) as s:
+            with self._open_raw_socket(self.host, self.port, timeout=5) as s:
                 s.settimeout(4)
                 s.sendall(probe)
-                buf1 = b""
                 try:
                     while len(buf1) < 8192:
                         chunk = s.recv(4096)
                         if not chunk:
                             break
                         buf1 += chunk
-                except socket.timeout:
+                except (socket.timeout, ssl.SSLWantReadError):
                     pass
-                s.sendall(f"GET / HTTP/1.1\r\nHost: {self.host}\r\n\r\n".encode())
-                buf2 = b""
                 try:
+                    s.sendall(f"GET / HTTP/1.1\r\nHost: {self.host}\r\n\r\n".encode())
                     while len(buf2) < 8192:
                         chunk = s.recv(4096)
                         if not chunk:
                             break
                         buf2 += chunk
-                except socket.timeout:
+                except (socket.timeout, ssl.SSLWantReadError, OSError):
                     pass
         except OSError:
-            return
+            if not buf1:
+                return
         combined = buf1 + buf2
         if b"websentry-smug" in combined or b"SMUGGLED" in combined:
             self.add("high", "HTTP request smuggling (CL.TE)",
@@ -2042,7 +2104,8 @@ class VulnDetector:
     def m_http_methods(self):
         try:
             self._pace()
-            self.requests_made += 1
+            with self._lock:
+                self.requests_made += 1
             r = self.session.options(self.base_url, timeout=self.timeout,
                                      allow_redirects=False)
             allow = r.headers.get("Allow", "") or r.headers.get("Public", "")
@@ -2082,9 +2145,8 @@ class VulnDetector:
                 candidates.append(parsed.path + (("?" + parsed.query) if parsed.query else ""))
         for path in dict.fromkeys(candidates):
             resp = self.safe_get(self.base_url + path, allow_redirects=False)
-            if resp is None or resp.status_code < 400 and "traceback" not in resp.text.lower():
-                if resp is None or resp.status_code < 400:
-                    continue
+            if resp is None or (resp.status_code < 400 and "traceback" not in resp.text.lower()):
+                continue
             for pattern, sev, label in sigs:
                 m = re.search(pattern, resp.text, re.I)
                 if m:
@@ -2125,7 +2187,8 @@ class VulnDetector:
             url = f"{self.scheme}://{fqdn}/"
             try:
                 self._pace()
-                self.requests_made += 1
+                with self._lock:
+                    self.requests_made += 1
                 resp = requests.get(url, timeout=5, verify=False, allow_redirects=True)
             except requests.RequestException:
                 continue
@@ -2302,9 +2365,13 @@ def run(self, modules_filter=None, skip_filter=None):
 
     if self.threads > 1:
         results = {}
+        pre_run = [m for m in selected if m[0] == "weak_credentials"]
+        parallel = [m for m in selected if m[0] != "weak_credentials"]
+        for name, _owasp, _lvl, desc in pre_run:
+            results[name] = self._run_one(name, desc)
         with ThreadPoolExecutor(max_workers=self.threads) as pool:
             futures = {pool.submit(self._run_one, name, desc): name
-                       for name, _owasp, _lvl, desc in selected}
+                       for name, _owasp, _lvl, desc in parallel}
             for fut in as_completed(futures):
                 results[futures[fut]] = fut.result()
         for name, _owasp, _lvl, desc in selected:
@@ -2363,7 +2430,7 @@ def report(self, modules_run):
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     host = re.sub(r"[^a-zA-Z0-9]", "_", self.host) or "target"
     fname = f"vuln_report_{host}_{stamp}.json"
-    with open(fname, "w") as fh:
+    with open(fname, "w", encoding="utf-8") as fh:
         json.dump({
             "tool": "WebSentry v2.0",
             "target": self.base_url,
@@ -2403,7 +2470,7 @@ def main():
     ap.add_argument("--list-modules", action="store_true", help="List all modules and exit")
     args = ap.parse_args()
 
-    MAX_PAYLOADS_PER_PARAM = args.max_payloads
+    MAX_PAYLOADS_PER_PARAM = max(1, args.max_payloads)
 
     if args.list_modules:
         print(f" {len(MODULES)} modules available:\n")
